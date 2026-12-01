@@ -39,6 +39,7 @@ def executar(cfg: Config, notificador: Notificador, buscar=gupy.buscar, agora: d
         if ok:
             aceitas.append((vaga, motivo))
     log.info("Resumo do filtro: %s", dict(motivos.most_common()))
+    _log_diagnostico(vagas, cfg, agora)
 
     # Mais recentes primeiro; aplica o teto por execução (o resto vai na próxima).
     aceitas.sort(key=lambda par: par[0].publicada_em, reverse=True)
@@ -69,6 +70,27 @@ def executar(cfg: Config, notificador: Notificador, buscar=gupy.buscar, agora: d
     modo = " (dry-run, nada foi enviado)" if isinstance(notificador, Console) else ""
     log.info("%d vagas em %d mensagens%s", enviadas, len(grupos), modo)
     return enviadas
+
+
+def _log_diagnostico(vagas, cfg: Config, agora: datetime) -> None:
+    """Ajuda a calibrar o filtro: quantas vagas existem por idade e quais
+    vagas recentes foram recusadas (e por quê). Só escreve no log."""
+    faixas = {"ate_7d": 0, "8_a_14d": 0, "15_a_30d": 0, "mais_30d_ou_sem_data": 0}
+    for v in vagas:
+        dias = (agora - v.publicada_em).days if v.publicada_em else None
+        if dias is None or dias > 30:
+            faixas["mais_30d_ou_sem_data"] += 1
+        elif dias > 14:
+            faixas["15_a_30d"] += 1
+        elif dias > 7:
+            faixas["8_a_14d"] += 1
+        else:
+            faixas["ate_7d"] += 1
+    log.info("Vagas encontradas por idade: %s", faixas)
+    for v in vagas:
+        ok, motivo = avaliar(v, cfg, agora)
+        if not ok and motivo != "antiga_ou_sem_data":
+            log.info("  recusada (%s): %s", motivo, v.titulo)
 
 
 def main(argv: list[str] | None = None) -> int:
